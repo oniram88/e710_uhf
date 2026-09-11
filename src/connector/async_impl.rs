@@ -136,7 +136,7 @@ where
 
     async fn send_command(&mut self, cmd: &Command) -> Result<(), ConnectorError> {
         self.finish_pending_inventory().await?;
-        self.send_frame(&command_to_frame_bytes(cmd)).await?;
+        self.send_frame(&command_to_frame_bytes(cmd)?).await?;
         Ok(())
     }
 

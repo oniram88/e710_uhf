@@ -93,11 +93,12 @@ fn decode_item(cmd: &Command, phase: &PhaseStatus, frame: &[u8]) -> Result<Tag, 
     {
         return Err(FrameError::TagParsingError(frame.to_vec()));
     }
-    Ok(if has_phase {
+    (if has_phase {
         Tag::from_raw_with_phase(data)
     } else {
         Tag::from_raw(data)
     })
+    .map_err(|_| FrameError::TagParsingError(frame.to_vec()))
 }
 
 fn lost_boundary() -> ConnectorError {
@@ -127,9 +128,13 @@ where
             yield Err(e);
             return;
         }
+        let frame = match crate::frame::Frame::new(&sent_command) {
+            Ok(frame) => frame.to_bytes(),
+            Err(err) => { yield Err(err.into()); return; }
+        };
         // Cancellation can occur after transmission but before flush completes.
         connector.pending_inventory = Some(opcode);
-        if let Err(e) = connector.send_frame(&crate::frame::Frame::new(&sent_command).to_bytes()).await {
+        if let Err(e) = connector.send_frame(&frame).await {
             yield Err(e.into());
             return;
         }
@@ -203,6 +208,23 @@ mod tests {
     }
     fn footer(count: u8) -> Vec<u8> {
         frame(&[0, 0, count, 0, 0, 0, 100])
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn invalid_inventory_command_does_not_send_or_leave_pending_inventory() {
+        let (mut reader, mut device) = setup();
+        let mut stream = Box::pin(reader.new_fast_switching_antenna_iterator(vec![(0, 1); 9]));
+        assert!(matches!(
+            stream.next().await,
+            Some(Err(ConnectorError::Frame(FrameError::TooManyAntennas {
+                actual: 9,
+                max: 8,
+            })))
+        ));
+        assert!(stream.next().await.is_none());
+        drop(stream);
+        assert!(reader.pending_inventory.is_none());
+        assert!(device.read_u8().now_or_never().is_none());
     }
 
     #[tokio::test(start_paused = true)]

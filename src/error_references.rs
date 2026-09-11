@@ -104,8 +104,8 @@ pub enum ErrorCode {
 }
 
 impl ErrorCode {
-    pub fn from_hex(code: u8) -> Self {
-        Self::try_from_hex(code).unwrap_or_else(|| panic!("Invalid error code: {:02X}", code))
+    pub fn from_hex(code: u8) -> Result<Self, u8> {
+        Self::try_from_hex(code).ok_or(code)
     }
 
     pub(crate) fn try_from_hex(code: u8) -> Option<Self> {
@@ -154,5 +154,28 @@ impl ErrorCode {
             0xEE => ErrorCode::FailToGetRfPortReturnLoss,
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_error_code_is_rejected_without_panicking() {
+        assert_eq!(ErrorCode::from_hex(0x99), Err(0x99));
+        assert_eq!(ErrorCode::try_from_hex(0x99), None);
+    }
+
+    #[test]
+    fn known_error_codes_are_decoded_by_both_conversions() {
+        for (code, expected) in [
+            (0x10, ErrorCode::CommandSuccess),
+            (0x22, ErrorCode::AntennaMissingError),
+            (0xEE, ErrorCode::FailToGetRfPortReturnLoss),
+        ] {
+            assert_eq!(ErrorCode::from_hex(code), Ok(expected));
+            assert_eq!(ErrorCode::try_from_hex(code), Some(expected));
+        }
     }
 }
