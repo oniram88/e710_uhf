@@ -23,6 +23,13 @@ bytes = "1.11.1"
 default = []           # la feature async non è attiva di default
 async = ["tokio", "async-trait", "futures-core", "async-stream"]
 
+[[example]]
+name = "async_hil"
+required-features = ["async"]
+
+[[example]]
+name = "async_get_module_info_by_rs232"
+required-features = ["async"]
 
 [dev-dependencies]
 paste = "1.0.15"
