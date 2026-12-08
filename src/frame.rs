@@ -5,7 +5,7 @@ use crate::frame::command::{Command, SerializableCommand};
 pub(crate) use crate::frame::frame_error::FrameError;
 
 pub(crate) const FRAME_HEADER: u8 = 0xA0;
-const RS485_ADDRESS: u8 = 0x01;
+pub(crate) const RS485_ADDRESS: u8 = 0x01;
 
 pub struct Frame {
     payload: Vec<u8>,
@@ -36,7 +36,7 @@ impl Frame {
     }
 }
 
-fn calculate_checksum(buff: &[u8]) -> u8 {
+pub(crate) fn calculate_checksum(buff: &[u8]) -> u8 {
     let mut sum: u8 = 0;
 
     for &b in buff {

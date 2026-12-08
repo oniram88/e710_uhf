@@ -105,7 +105,11 @@ pub enum ErrorCode {
 
 impl ErrorCode {
     pub fn from_hex(code: u8) -> Self {
-        match code {
+        Self::try_from_hex(code).unwrap_or_else(|| panic!("Invalid error code: {:02X}", code))
+    }
+
+    pub(crate) fn try_from_hex(code: u8) -> Option<Self> {
+        Some(match code {
             0x10 => ErrorCode::CommandSuccess,
             0x11 => ErrorCode::CommandFail,
             0x20 => ErrorCode::McuResetError,
@@ -148,7 +152,7 @@ impl ErrorCode {
             0x56 => ErrorCode::SpectrumRegulationError,
             0x57 => ErrorCode::OutputPowerTooLow,
             0xEE => ErrorCode::FailToGetRfPortReturnLoss,
-            _ => unreachable!("Invalid error code: {:02X}", code),
-        }
+            _ => return None,
+        })
     }
 }

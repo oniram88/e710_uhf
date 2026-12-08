@@ -35,6 +35,10 @@ pub use async_impl::*;
 const TIMEOUT_WAITING_PACKET: u64 = 150;
 
 pub struct Connector<S> {
+    #[cfg(feature = "async")]
+    pub(crate) inventory_rx: bytes::BytesMut,
+    #[cfg(feature = "async")]
+    pub(crate) pending_inventory: Option<u8>,
     socket: S,
     total_number_of_antennas: u8,
     /// Potenza di lavoro da 0 a 33 db
@@ -42,7 +46,7 @@ pub struct Connector<S> {
     /// con più valori ogni antenna avrà la sua potenza distinta
     output_power: Vec<u8>,
     working_freq_setup: (Spectrum, f64, f64),
-    timeout_waiting_packet: Duration,
+    pub(crate) timeout_waiting_packet: Duration,
 }
 
 impl<S> Connector<S> {
@@ -54,6 +58,10 @@ impl<S> Connector<S> {
         timeout_waiting_packet: Option<Duration>,
     ) -> Self {
         Connector {
+            #[cfg(feature = "async")]
+            inventory_rx: bytes::BytesMut::new(),
+            #[cfg(feature = "async")]
+            pending_inventory: None,
             socket,
             total_number_of_antennas: total_number_of_antennas,
             working_freq_setup,
