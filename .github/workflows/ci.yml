@@ -1,0 +1,33 @@
+name: Rust CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install serial port build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libudev-dev
+
+      - name: Test library and examples with default features
+        run: cargo +stable test --locked --all-targets
+
+      - name: Test library and examples with async support
+        run: cargo +stable test --locked --all-targets --features async
+
+      - name: Test documentation with default features
+        run: cargo +stable test --locked --doc
+
+      - name: Test documentation with async support
+        run: cargo +stable test --locked --doc --features async

@@ -5,7 +5,6 @@ edition = "2024"
 exclude = ["docs/"]
 description = "A Rust library for interacting with E710 UHF RFID modules"
 license = "MIT"
-homepage = "https://github.com/oniram88/e710_uhf"
 repository = "https://github.com/oniram88/e710_uhf"
 
 [dependencies]
@@ -23,6 +22,13 @@ bytes = "1.11.1"
 default = []           # la feature async non è attiva di default
 async = ["tokio", "async-trait", "futures-core", "async-stream"]
 
+[[example]]
+name = "async_hil"
+required-features = ["async"]
+
+[[example]]
+name = "async_get_module_info_by_rs232"
+required-features = ["async"]
 
 [dev-dependencies]
 paste = "1.0.15"
@@ -34,7 +40,7 @@ futures-util = "0.3"
 ## Tokio serve per compilare/girare gli esempi async che usano #[tokio::main]
 ## Qui abilitiamo le feature necessarie al runtime e alle macro, senza
 ## richiedere l'attivazione della feature opzionale della libreria.
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "test-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "net", "sync", "test-util"] }
 
 
 

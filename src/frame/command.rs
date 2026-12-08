@@ -108,9 +108,14 @@ pub enum Command {
     // SetUartBaudRate,
     GetFirmwareVersion,
     // SetReaderAddress,
-    /// [SetWorkAntenna] Imposta la posizione dell'antenna di lavoro,
-    /// 0 index base => antenna 1, posizione 0
+    /// Imposta l'antenna di lavoro usando un indice zero-based.
+    ///
+    /// `0` identifica l'antenna 1 e `7` identifica l'antenna 8. Il valore viene
+    /// trasmesso sul wire senza conversioni.
     SetWorkAntenna(u8),
+    /// Richiede l'indice zero-based dell'antenna di lavoro.
+    ///
+    /// Anche la risposta usa `0` per l'antenna 1 e `7` per l'antenna 8.
     GetWorkAntenna,
     /// [SetOutputPower] Imposta la potenza di output delle antenne,
     /// con un solo valore andremo ad impostare su tutte le antenne la medesima potenza
@@ -194,9 +199,11 @@ pub enum CommandResult {
     Reset(Result<(), FrameError>),
     GetFirmwareVersion(Result<(u8, u8), FrameError>),
     SetWorkAntenna(Result<(), FrameError>),
-    GetWorkAntenna(Result<u8, FrameError>), //posizione antenna
+    /// Indice zero-based dell'antenna di lavoro, uguale al valore ricevuto sul wire.
+    GetWorkAntenna(Result<u8, FrameError>),
     SetBeeperMode(Result<BeeperMode, FrameError>),
     GetReaderTemperature(Result<f64, FrameError>),
+    SetOutputPower(Result<(), FrameError>),
     /// [GetOutputPower]
     /// Ritorna l'array della potenza di output delle antenne,
     /// nel caso di singolo risultato vuol dire che sono configurate
@@ -241,38 +248,38 @@ impl Display for Command {
         match self {
             Command::Reset => write!(f, "Reset"),
             Command::SetWorkAntenna(pos) => write!(f, "Set Work Antenna to {}", pos),
-            Command::GetWorkAntenna => write!(f, "Work Antenna"),
-            Command::GetFirmwareVersion => write!(f, "Firmware Version"),
+            Command::GetWorkAntenna => write!(f, "Get Work Antenna"),
+            Command::GetFirmwareVersion => write!(f, "Get Firmware Version"),
             Command::SetBeeperMode(mode) => write!(f, "Set Beeper Mode to {:?}", mode),
-            Command::GetReaderTemperature => write!(f, "Temperature"),
+            Command::GetReaderTemperature => write!(f, "Get Reader Temperature"),
             Command::SetOutputPower(v) => {
                 if v.len() == 1 {
-                    write!(f, "Set Output power globaly to {}", v[0])
+                    write!(f, "Set Output Power globally to {}", v[0])
                 } else {
-                    write!(f, "Set Output power for single antenna to {:?}", v)
+                    write!(f, "Set Output Power per antenna to {:?}", v)
                 }
             }
-            Command::GetOutputPower => write!(f, "Output Power"),
+            Command::GetOutputPower => write!(f, "Get Output Power"),
             Command::SetDefaultFrequencyRegion(spectrum, min, max) => {
                 write!(f, "Set {spectrum} Frequency Region [{min} -> {max}]")
             }
-            Command::GetFrequencyRegion => write!(f, "Frequency Region"),
+            Command::GetFrequencyRegion => write!(f, "Get Frequency Region"),
             Command::SetAntConnectionDetector(v) => {
                 write!(f, "Set Antenna Connection Detector to {v}")
             }
-            Command::GetAntConnectionDetector => write!(f, "Antenna Connection Detector"),
+            Command::GetAntConnectionDetector => write!(f, "Get Antenna Connection Detector"),
             Command::SetRfLinkProfile(profile) => write!(f, "Set RF Link Profile to {:?}", profile),
             Command::GetRfLinkProfile => write!(f, "Get RF Link Profile"),
             Command::GetRfPortReturnLoss(reference_frequency) => {
                 write!(
                     f,
-                    "Rf Port Return Loss setted with reference frequency of: {reference_frequency}"
+                    "Get RF Port Return Loss at reference frequency: {reference_frequency}"
                 )
             }
-            Command::CustomizeSessionTargetInventory(session, target, phase, tag_count) => write!(
+            Command::CustomizeSessionTargetInventory(session, target, phase, repeat) => write!(
                 f,
-                "Customize Session Target Inventory for session: {:?} target: {:?} phase: {:?} tag_count: {:?}",
-                session, target, phase, tag_count
+                "Customize Session Target Inventory for session: {:?} target: {:?} phase: {:?} repeat: {:?}",
+                session, target, phase, repeat
             ),
             Command::FastSwitchAntInventory(
                 antennas,
@@ -293,7 +300,8 @@ impl Display for Command {
 impl Display for CommandResult {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            CommandResult::Reset(_) => write!(f, "Failed to reset"), // il reset può solo fallire
+            CommandResult::Reset(Ok(())) => write!(f, "Reader reset successfully"),
+            CommandResult::Reset(Err(err)) => write!(f, "Failed to reset reader: {err}"),
 
             CommandResult::GetFirmwareVersion(Ok((major, minor))) => {
                 write!(f, "Firmware Version [{major}.{minor}]")
@@ -303,9 +311,11 @@ impl Display for CommandResult {
             }
 
             CommandResult::SetWorkAntenna(Ok(())) => {
-                write!(f, "Set Working Antenna set successfully")
+                write!(f, "Working Antenna set successfully")
             }
-            CommandResult::SetWorkAntenna(Err(err)) => write!(f, "Failed to set Antenna: {}", err),
+            CommandResult::SetWorkAntenna(Err(err)) => {
+                write!(f, "Failed to set Working Antenna: {}", err)
+            }
 
             CommandResult::GetWorkAntenna(Ok(pos)) => write!(f, "Work Antenna [{pos}]"),
             CommandResult::GetWorkAntenna(Err(err)) => {
@@ -321,9 +331,15 @@ impl Display for CommandResult {
             CommandResult::GetReaderTemperature(Err(err)) => {
                 write!(f, "Failed to get Temperature: {}", err)
             }
-            CommandResult::GetOutputPower(Ok(v)) => write!(f, "Antenna output power {:#?}", v),
+            CommandResult::SetOutputPower(Ok(())) => {
+                write!(f, "Output Power set successfully")
+            }
+            CommandResult::SetOutputPower(Err(err)) => {
+                write!(f, "Failed to set Output Power: {}", err)
+            }
+            CommandResult::GetOutputPower(Ok(v)) => write!(f, "Antenna Output Power {:#?}", v),
             CommandResult::GetOutputPower(Err(e)) => {
-                write!(f, "Failed to get Output Antenna Power: {}", e)
+                write!(f, "Failed to get Antenna Output Power: {}", e)
             }
 
             CommandResult::SetDefaultFrequencyRegion(Ok(())) => {
@@ -333,7 +349,7 @@ impl Display for CommandResult {
                 write!(f, "Failed to set Frequency Region: {}", err)
             }
             CommandResult::GetFrequencyRegion(Ok((spectrum, min, max))) => {
-                write!(f, "Frequency Region [{spectrum} [{min} -> {max}]")
+                write!(f, "Frequency Region [{spectrum}: {min} -> {max}]")
             }
             CommandResult::GetFrequencyRegion(Err(err)) => {
                 write!(f, "Failed to get Frequency Region: {}", err)
@@ -370,7 +386,7 @@ impl Display for CommandResult {
             CommandResult::GetRfPortReturnLoss(Ok(v)) => {
                 write!(
                     f,
-                    "Rf Port VSWR[{v}]
+                    "RF Port VSWR [{v}]
                     VSWR > 5 → problems
                     VSWR ≤ 3 → OK
                     VSWR ≤ 2 → good
@@ -379,7 +395,7 @@ impl Display for CommandResult {
                 )
             }
             CommandResult::GetRfPortReturnLoss(Err(err)) => {
-                write!(f, "Failed to get Rf Port Return Loss: {}", err)
+                write!(f, "Failed to get RF Port Return Loss: {}", err)
             }
 
             CommandResult::ResponsePackets(Ok(packets)) => {
@@ -396,7 +412,7 @@ impl Display for CommandResult {
 pub(crate) trait SerializableCommand {
     /// Returns a tuple of bytes (command, parameters)
     /// Parameters may be empty if not present
-    fn to_bytes(&self) -> Vec<u8>;
+    fn to_bytes(&self) -> Result<Vec<u8>, FrameError>;
     fn from_bytes(raw: &[u8], sent_command: &Command) -> Result<CommandResult, FrameError>
     where
         Self: Sized;
@@ -404,38 +420,82 @@ pub(crate) trait SerializableCommand {
 
 macro_rules! parse_response {
     ($data:expr) => {
-        match ErrorCode::from_hex($data[0]) {
-            ErrorCode::CommandSuccess => Ok(()),
-            response_error => Err(FrameError::FailedResponse(response_error, $data)),
+        match $data.first().copied() {
+            Some(code) => match ErrorCode::from_hex(code) {
+                Ok(ErrorCode::CommandSuccess) => Ok(()),
+                Ok(response_error) => Err(FrameError::FailedResponse(response_error, $data)),
+                Err(unknown_code) => Err(FrameError::UnknownErrorCode(unknown_code)),
+            },
+            None => Err(FrameError::InvalidResponsePayload {
+                expected: "at least one status byte",
+                actual: $data,
+            }),
         }
     };
 
     ($data:expr, ($min:expr, $max:expr), $success_block:expr) => {
         #[allow(unused_comparisons)]
-        if $data[0] >= $min && $data[0] <= $max {
-            $success_block($data)
-        } else {
-            parse_response!($data, $success_block)
+        match $data.first().copied() {
+            Some(value) if value >= $min && value <= $max => $success_block($data),
+            Some(_) => parse_response!($data, $success_block),
+            None => Err(FrameError::InvalidResponsePayload {
+                expected: "at least one response byte",
+                actual: $data,
+            }),
         }
     };
 
     ($data:expr, $success_block:expr) => {
-        if $data.len() == 1 {
-            match ErrorCode::from_hex($data[0]) {
-                ErrorCode::CommandSuccess => $success_block($data),
-                response_error => Err(FrameError::FailedResponse(response_error, $data)),
-            }
-        } else {
-            $success_block($data)
+        match $data.len() {
+            0 => Err(FrameError::InvalidResponsePayload {
+                expected: "at least one response byte",
+                actual: $data,
+            }),
+            1 => match ErrorCode::from_hex($data[0]) {
+                Ok(ErrorCode::CommandSuccess) => $success_block($data),
+                Ok(response_error) => Err(FrameError::FailedResponse(response_error, $data)),
+                Err(unknown_code) => Err(FrameError::UnknownErrorCode(unknown_code)),
+            },
+            _ => $success_block($data),
         }
     };
+}
+
+fn require_payload_len(
+    data: &[u8],
+    expected_len: usize,
+    expected: &'static str,
+) -> Result<(), FrameError> {
+    if data.len() == expected_len {
+        Ok(())
+    } else {
+        Err(FrameError::InvalidResponsePayload {
+            expected,
+            actual: data.to_vec(),
+        })
+    }
+}
+
+fn require_payload_min_len(
+    data: &[u8],
+    minimum_len: usize,
+    expected: &'static str,
+) -> Result<(), FrameError> {
+    if data.len() >= minimum_len {
+        Ok(())
+    } else {
+        Err(FrameError::InvalidResponsePayload {
+            expected,
+            actual: data.to_vec(),
+        })
+    }
 }
 
 impl SerializableCommand for Command {
     ///
     /// Genera i bytes che identificano comando e dati nel caso di un comando con dati
-    fn to_bytes(&self) -> Vec<u8> {
-        match self {
+    fn to_bytes(&self) -> Result<Vec<u8>, FrameError> {
+        let bytes = match self {
             Command::Reset => vec![0x70],
             Command::SetWorkAntenna(index) => {
                 vec![0x74, *index]
@@ -453,8 +513,8 @@ impl SerializableCommand for Command {
             Command::SetDefaultFrequencyRegion(spectrum, min, max) => {
                 let mut v = vec![0x78];
                 v.push(spectrum.clone() as u8);
-                v.push(get_param(*min));
-                v.push(get_param(*max));
+                v.push(get_param(*min)?);
+                v.push(get_param(*max)?);
                 v
             }
             Command::GetFrequencyRegion => vec![0x79],
@@ -467,40 +527,50 @@ impl SerializableCommand for Command {
             }
             Command::GetRfLinkProfile => vec![0x6A],
             Command::GetRfPortReturnLoss(reference_frequency) => {
-                vec![0x7E, get_param(*reference_frequency)]
+                vec![0x7E, get_param(*reference_frequency)?]
             }
             Command::CustomizeSessionTargetInventory(session, target, phase, repeat) => {
                 vec![
                     0x8B,
                     session.clone() as u8,
                     target.clone() as u8,
-                    0x00,                // SL a 0 Select Flag; range from: 00,01,02,03
-                    phase.clone() as u8, // Phase Value; 00 for turn it off; 01 for turn it on. [SE usiamo il parametro dobbiam parsare in modo diverso il risultato]
-                    repeat.clone(),
+                    0x00,
+                    phase.clone() as u8,
+                    *repeat,
                 ]
             }
             Command::FastSwitchAntInventory(antennas, interval, session, target, phase, repeat) => {
-                let mut v = vec![0x8A];
-
-                let flat: Vec<u8> = antennas.iter().flat_map(|(a, b)| [*a, *b]).collect();
-
-                v.extend(flat);
-
-                // complete remaining antennas spaces
-                for _ in 0..(8 - antennas.len()) {
-                    v.extend(vec![0x08, 0x00]); // Disabled antenna
+                const MAX_ANTENNAS: usize = 8;
+                if antennas.len() > MAX_ANTENNAS {
+                    return Err(FrameError::TooManyAntennas {
+                        actual: antennas.len(),
+                        max: MAX_ANTENNAS,
+                    });
                 }
 
-                v.push(interval.clone());
-                v.extend(vec![0x00, 0x00, 0x00, 0x00, 0x00]); // Reserved bytes
+                let mut v = vec![0x8A];
+                v.extend(
+                    antennas
+                        .iter()
+                        .flat_map(|(antenna, stay)| [*antenna, *stay]),
+                );
+
+                for _ in antennas.len()..MAX_ANTENNAS {
+                    v.extend([0x08, 0x00]);
+                }
+
+                v.push(*interval);
+                v.extend([0x00, 0x00, 0x00, 0x00, 0x00]);
                 v.push(session.clone() as u8);
                 v.push(target.clone() as u8);
-                v.extend(vec![0x00, 0x00, 0x00]); // Reserved bytes
+                v.extend([0x00, 0x00, 0x00]);
                 v.push(phase.clone() as u8);
-                v.push(repeat.clone());
+                v.push(*repeat);
                 v
             }
-        }
+        };
+
+        Ok(bytes)
     }
 
     ///
@@ -517,7 +587,7 @@ impl SerializableCommand for Command {
         }
 
         if let Some((length, raw_command, checksum, data)) = try_split_in_base_frame_parts(raw) {
-            if raw_command != sent_command.to_bytes()[0] {
+            if raw_command != sent_command.to_bytes()?[0] {
                 return Err(FrameError::InvalidPacketOrder(
                     sent_command.clone(),
                     raw.to_vec(),
@@ -551,7 +621,10 @@ impl SerializableCommand for Command {
                         0x62 => Ok(CommandResult::SetAntConnectionDetector(parse_response!(
                             data
                         ))),
-                        0x63 => Ok(CommandResult::GetAntConnectionDetector(Ok(data[0]))),
+                        0x63 => {
+                            require_payload_len(&data, 1, "one detector-sensitivity byte")?;
+                            Ok(CommandResult::GetAntConnectionDetector(Ok(data[0])))
+                        }
                         0x69 => Ok(CommandResult::SetRfLinkProfile(parse_response!(data))),
                         0x6A => Ok(CommandResult::GetRfLinkProfile(parse_response!(
                             data,
@@ -566,9 +639,18 @@ impl SerializableCommand for Command {
                             }
                         ))),
                         0x70 => Ok(CommandResult::Reset(parse_response!(data))),
-                        0x72 => Ok(CommandResult::GetFirmwareVersion(Ok((data[0], data[1])))),
+                        0x72 => Ok(CommandResult::GetFirmwareVersion(parse_response!(
+                            data,
+                            |data: Vec<u8>| {
+                                require_payload_len(&data, 2, "two firmware-version bytes")?;
+                                Ok((data[0], data[1]))
+                            }
+                        ))),
                         0x74 => Ok(CommandResult::SetWorkAntenna(parse_response!(data))),
-                        0x75 => Ok(CommandResult::GetWorkAntenna(Ok(data[0] + 1))),
+                        0x75 => {
+                            require_payload_len(&data, 1, "one antenna-position byte")?;
+                            Ok(CommandResult::GetWorkAntenna(Ok(data[0])))
+                        }
                         0x7A => Ok(CommandResult::SetBeeperMode(parse_response!(data, |_| {
                             if let Command::SetBeeperMode(beeper_mode) = sent_command {
                                 Ok(beeper_mode.clone())
@@ -579,46 +661,57 @@ impl SerializableCommand for Command {
                         0x7B => Ok(CommandResult::GetReaderTemperature(parse_response!(
                             data,
                             |data: Vec<u8>| {
+                                require_payload_len(
+                                    &data,
+                                    2,
+                                    "a sign byte and a temperature byte",
+                                )?;
                                 let sign: f64 = if data[0] == 0x00 { -1.0 } else { 1.0 };
                                 Ok(data[1] as f64 * sign)
                             }
                         ))),
-                        0x76 => Ok(CommandResult::Reset(parse_response!(data))),
-                        0x77 => Ok(CommandResult::GetOutputPower(Ok(data))),
+                        0x76 => Ok(CommandResult::SetOutputPower(parse_response!(data))),
+                        0x77 => {
+                            require_payload_min_len(&data, 1, "at least one output-power byte")?;
+                            Ok(CommandResult::GetOutputPower(Ok(data)))
+                        }
                         0x78 => Ok(CommandResult::SetDefaultFrequencyRegion(parse_response!(
                             data
                         ))),
-                        0x79 => match data[0] {
-                            0x01 if length == 6 => Ok(CommandResult::GetFrequencyRegion(
+                        0x79 => match data.first().copied() {
+                            Some(0x01) if length == 6 => Ok(CommandResult::GetFrequencyRegion(
                                 parse_response!(data, |data: Vec<u8>| Ok((
                                     Spectrum::FCC,
-                                    get_frequency(data[1]),
-                                    get_frequency(data[2])
+                                    get_frequency(data[1])?,
+                                    get_frequency(data[2])?
                                 ))),
                             )),
-                            0x02 if length == 6 => Ok(CommandResult::GetFrequencyRegion(
+                            Some(0x02) if length == 6 => Ok(CommandResult::GetFrequencyRegion(
                                 parse_response!(data, |data: Vec<u8>| Ok((
                                     Spectrum::ETSI,
-                                    get_frequency(data[1]),
-                                    get_frequency(data[2])
+                                    get_frequency(data[1])?,
+                                    get_frequency(data[2])?
                                 ))),
                             )),
-                            0x03 if length == 6 => Ok(CommandResult::GetFrequencyRegion(
+                            Some(0x03) if length == 6 => Ok(CommandResult::GetFrequencyRegion(
                                 parse_response!(data, |data: Vec<u8>| Ok((
                                     Spectrum::CHN,
-                                    get_frequency(data[1]),
-                                    get_frequency(data[2])
+                                    get_frequency(data[1])?,
+                                    get_frequency(data[2])?
                                 ))),
                             )),
-                            0x04 if length == 9 => {
-                                // todo!("Da completare la versione impostata dall'utente");
-                                Ok(CommandResult::GetFrequencyRegion(Ok((
-                                    Spectrum::CUSTOM,
-                                    0.0,
-                                    0.0,
-                                ))))
-                            }
-                            _ => Err(FrameError::ResponseNotExpected(raw.to_vec())),
+                            Some(0x04) if length == 9 => Ok(CommandResult::GetFrequencyRegion(
+                                Err(FrameError::UnsupportedResponse {
+                                    command: raw_command,
+                                    reason: "custom frequency-region decoding is not implemented",
+                                    raw: raw.to_vec(),
+                                }),
+                            )),
+                            Some(_) => Err(FrameError::ResponseNotExpected(raw.to_vec())),
+                            None => Err(FrameError::InvalidResponsePayload {
+                                expected: "a frequency-region byte",
+                                actual: data,
+                            }),
                         },
                         0x7E => Ok(CommandResult::GetRfPortReturnLoss(parse_response!(
                             data,
@@ -714,7 +807,7 @@ fn parse_tag_response(
         match (length, sent_command) {
             (0x0A, &Command::FastSwitchAntInventory(..)) => {
                 let total_read = u32::from_be_bytes([0x00, data[0], data[1], data[2]]);
-                let duration = u32::from_be_bytes(data[3..7].try_into().unwrap());
+                let duration = u32::from_be_bytes([data[3], data[4], data[5], data[6]]);
                 let read_rate = if total_read > 0 {
                     duration / total_read
                 } else {
@@ -738,25 +831,35 @@ fn parse_tag_response(
             // correttamente impostata
             (0x05, &Command::FastSwitchAntInventory(ref a, ..)) => {
                 return Err(FrameError::FastSwitchingAntConfiguration(
-                    ErrorCode::from_hex(data[1]),
+                    ErrorCode::from_hex(data[1]).map_err(FrameError::UnknownErrorCode)?,
                     data[0],
                     a.clone(),
                 ));
             }
             // Situazione con tag da parsare
             (_, &Command::FastSwitchAntInventory(_, _, _, _, PhaseStatus::Off, _)) => {
-                tags.push(Tag::from_raw(&data));
+                tags.push(
+                    Tag::from_raw(&data)
+                        .map_err(|_| FrameError::TagParsingError(raw_data.clone()))?,
+                );
             }
             (_, &Command::FastSwitchAntInventory(_, _, _, _, PhaseStatus::On, _)) => {
-                tags.push(Tag::from_raw_with_phase(&data));
+                tags.push(
+                    Tag::from_raw_with_phase(&data)
+                        .map_err(|_| FrameError::TagParsingError(raw_data.clone()))?,
+                );
             }
             _ => {
-                tags.push(Tag::from_raw(&data));
+                tags.push(
+                    Tag::from_raw(&data)
+                        .map_err(|_| FrameError::TagParsingError(raw_data.clone()))?,
+                );
             }
         }
     }
 
-    Ok((tags, result.unwrap()))
+    let result = result.ok_or_else(|| FrameError::TagParsingError(raw_data))?;
+    Ok((tags, result))
 }
 
 /// Si occupa di controllare se abbiamo ricevuto tutti i byte per la comunicazione
@@ -773,6 +876,10 @@ pub(crate) fn try_parsing_results(buf: &[u8], sent_command: &Command) -> Option<
 
 #[derive(Debug, PartialEq)]
 pub struct ReadResult {
+    /// Indice antenna zero-based per `CustomizeSessionTargetInventory`.
+    ///
+    /// Il footer aggregato di `FastSwitchAntInventory` non comunica l'antenna e
+    /// mantiene questo campo a `0`; in quel caso non va interpretato come antenna 1.
     pub antenna_id: u8,
     pub read_rate: u32,
     pub total_read: u32,
@@ -813,6 +920,7 @@ pub fn split_packets(buf: &[u8]) -> Vec<&[u8]> {
 mod tests {
     use super::*;
     use crate::frame::Frame;
+    use crate::frequency_references::FrequencyError;
     use paste::paste;
 
     macro_rules! test_command_to_bytes {
@@ -821,7 +929,7 @@ mod tests {
                 #[test]
                 fn [<test_command_to_bytes_ $name>]() {
                     let cmd = $input;
-                    let result = cmd.to_bytes();
+                    let result = cmd.to_bytes().expect("valid command should serialize");
                     assert_eq!(result, $expected);
                 }
             }
@@ -912,6 +1020,338 @@ mod tests {
             ]
     );
 
+    // Golden response frames captured from the protocol format. Keep these byte arrays explicit:
+    // they protect the wire contract independently from the frame builder used for requests.
+    const RESET_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x70, 0x10, 0xDB];
+    const GET_FIRMWARE_VERSION_RESPONSE: &[u8] = &[0xA0, 0x05, 0x01, 0x72, 0x46, 0x01, 0xA1];
+    const SET_WORK_ANTENNA_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x74, 0x10, 0xD7];
+    const GET_WORK_ANTENNA_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x75, 0x00, 0xE6];
+    const GET_LAST_WORK_ANTENNA_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x75, 0x07, 0xDF];
+    const SET_OUTPUT_POWER_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x76, 0x10, 0xD5];
+    const SET_OUTPUT_POWER_ERROR_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x76, 0x25, 0xC0];
+    const GET_OUTPUT_POWER_RESPONSE: &[u8] =
+        &[0xA0, 0x07, 0x01, 0x77, 0x14, 0x15, 0x16, 0x17, 0x8B];
+    const SET_FREQUENCY_REGION_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x78, 0x10, 0xD3];
+    const GET_FREQUENCY_REGION_RESPONSE: &[u8] = &[0xA0, 0x06, 0x01, 0x79, 0x01, 0x07, 0x3B, 0x9D];
+    const SET_BEEPER_MODE_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x7A, 0x10, 0xD1];
+    const GET_READER_TEMPERATURE_RESPONSE: &[u8] = &[0xA0, 0x05, 0x01, 0x7B, 0x01, 0x17, 0xC7];
+    const SET_ANT_CONNECTION_DETECTOR_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x62, 0x10, 0xE9];
+    const GET_ANT_CONNECTION_DETECTOR_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x63, 0x03, 0xF5];
+    const SET_RF_LINK_PROFILE_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x69, 0x10, 0xE2];
+    const GET_RF_LINK_PROFILE_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x6A, 0xD1, 0x20];
+    const GET_RF_PORT_RETURN_LOSS_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x7E, 0x0A, 0xD3];
+    const CUSTOMIZE_INVENTORY_EMPTY_RESPONSE: &[u8] = &[
+        0xA0, 0x0A, 0x01, 0x8B, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xC3,
+    ];
+    const FAST_SWITCH_INVENTORY_EMPTY_RESPONSE: &[u8] = &[
+        0xA0, 0x0A, 0x01, 0x8A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x79, 0x52,
+    ];
+    const SHORT_FIRMWARE_RESPONSE: &[u8] = &[0xA0, 0x03, 0x01, 0x72, 0xEA];
+    const SHORT_TEMPERATURE_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x7B, 0x10, 0xD0];
+    const UNKNOWN_RESET_ERROR_RESPONSE: &[u8] = &[0xA0, 0x04, 0x01, 0x70, 0x99, 0x52];
+    const INVALID_FREQUENCY_REGION_RESPONSE: &[u8] =
+        &[0xA0, 0x06, 0x01, 0x79, 0x01, 0xFF, 0x3B, 0xA5];
+    const CUSTOM_FREQUENCY_REGION_RESPONSE: &[u8] = &[
+        0xA0, 0x09, 0x01, 0x79, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0xD9,
+    ];
+
+    #[test]
+    fn test_command_display_uses_unambiguous_labels() {
+        assert_eq!(
+            Command::SetOutputPower(vec![20]).to_string(),
+            "Set Output Power globally to 20"
+        );
+        assert_eq!(
+            Command::SetOutputPower(vec![20, 21]).to_string(),
+            "Set Output Power per antenna to [20, 21]"
+        );
+        assert_eq!(
+            Command::GetRfPortReturnLoss(866.0).to_string(),
+            "Get RF Port Return Loss at reference frequency: 866"
+        );
+        assert_eq!(
+            Command::CustomizeSessionTargetInventory(Session::S1, Target::A, PhaseStatus::Off, 2,)
+                .to_string(),
+            "Customize Session Target Inventory for session: S1 target: A phase: Off repeat: 2"
+        );
+    }
+
+    #[test]
+    fn test_command_result_display_distinguishes_reset_outcomes() {
+        assert_eq!(
+            CommandResult::Reset(Ok(())).to_string(),
+            "Reader reset successfully"
+        );
+        assert_eq!(
+            CommandResult::Reset(Err(FrameError::InvalidChecksum)).to_string(),
+            "Failed to reset reader: Invalid checksum"
+        );
+        assert_eq!(
+            CommandResult::GetFrequencyRegion(Ok((Spectrum::ETSI, 865.0, 868.0))).to_string(),
+            "Frequency Region [ETSI: 865 -> 868]"
+        );
+    }
+
+    #[test]
+    fn work_antenna_index_is_zero_based_on_api_and_wire() {
+        assert_eq!(Command::SetWorkAntenna(0).to_bytes(), Ok(vec![0x74, 0x00]));
+        assert_eq!(Command::SetWorkAntenna(7).to_bytes(), Ok(vec![0x74, 0x07]));
+        assert_eq!(
+            Command::from_bytes(GET_WORK_ANTENNA_RESPONSE, &Command::GetWorkAntenna),
+            Ok(CommandResult::GetWorkAntenna(Ok(0)))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_LAST_WORK_ANTENNA_RESPONSE, &Command::GetWorkAntenna),
+            Ok(CommandResult::GetWorkAntenna(Ok(7)))
+        );
+    }
+
+    #[test]
+    fn short_response_payloads_return_errors_without_panicking() {
+        assert_eq!(
+            Command::from_bytes(SHORT_FIRMWARE_RESPONSE, &Command::GetFirmwareVersion),
+            Ok(CommandResult::GetFirmwareVersion(Err(
+                FrameError::InvalidResponsePayload {
+                    expected: "at least one response byte",
+                    actual: vec![],
+                },
+            )))
+        );
+        assert_eq!(
+            Command::from_bytes(SHORT_TEMPERATURE_RESPONSE, &Command::GetReaderTemperature,),
+            Ok(CommandResult::GetReaderTemperature(Err(
+                FrameError::InvalidResponsePayload {
+                    expected: "a sign byte and a temperature byte",
+                    actual: vec![0x10],
+                },
+            )))
+        );
+
+        let mut short_tag_response = vec![0xA0, 0x05, 0x01, 0x8B, 0x00, 0x00, 0xCF];
+        short_tag_response.extend_from_slice(CUSTOMIZE_INVENTORY_EMPTY_RESPONSE);
+        let command =
+            Command::CustomizeSessionTargetInventory(Session::S0, Target::A, PhaseStatus::Off, 0);
+        assert!(matches!(
+            Command::from_bytes(&short_tag_response, &command),
+            Ok(CommandResult::ResponsePackets(Err(
+                FrameError::TagParsingError(_)
+            )))
+        ));
+    }
+
+    #[test]
+    fn unknown_device_error_code_returns_error_without_panicking() {
+        assert_eq!(
+            Command::from_bytes(UNKNOWN_RESET_ERROR_RESPONSE, &Command::Reset),
+            Ok(CommandResult::Reset(Err(FrameError::UnknownErrorCode(
+                0x99,
+            ))))
+        );
+    }
+
+    #[test]
+    fn invalid_frequency_returns_error_without_panicking() {
+        assert_eq!(
+            Command::GetRfPortReturnLoss(866.25).to_bytes(),
+            Err(FrameError::Frequency(FrequencyError::UnsupportedFrequency(
+                866.25
+            ),))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                INVALID_FREQUENCY_REGION_RESPONSE,
+                &Command::GetFrequencyRegion,
+            ),
+            Ok(CommandResult::GetFrequencyRegion(Err(
+                FrameError::Frequency(FrequencyError::InvalidParameter(0xFF)),
+            )))
+        );
+    }
+
+    #[test]
+    fn custom_frequency_region_returns_unsupported_response() {
+        assert_eq!(
+            Command::from_bytes(
+                CUSTOM_FREQUENCY_REGION_RESPONSE,
+                &Command::GetFrequencyRegion,
+            ),
+            Ok(CommandResult::GetFrequencyRegion(Err(
+                FrameError::UnsupportedResponse {
+                    command: 0x79,
+                    reason: "custom frequency-region decoding is not implemented",
+                    raw: CUSTOM_FREQUENCY_REGION_RESPONSE.to_vec(),
+                },
+            )))
+        );
+    }
+
+    #[test]
+    fn fast_switch_inventory_rejects_more_than_eight_antennas() {
+        let command = Command::FastSwitchAntInventory(
+            vec![(0, 1); 9],
+            0,
+            Session::S0,
+            Target::A,
+            PhaseStatus::Off,
+            1,
+        );
+
+        assert_eq!(
+            command.to_bytes(),
+            Err(FrameError::TooManyAntennas { actual: 9, max: 8 })
+        );
+        assert!(matches!(
+            Frame::new(&command),
+            Err(FrameError::TooManyAntennas { actual: 9, max: 8 })
+        ));
+    }
+
+    #[test]
+    fn test_golden_decode_all_single_frame_commands() {
+        assert_eq!(
+            Command::from_bytes(RESET_RESPONSE, &Command::Reset),
+            Ok(CommandResult::Reset(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_FIRMWARE_VERSION_RESPONSE, &Command::GetFirmwareVersion,),
+            Ok(CommandResult::GetFirmwareVersion(Ok((0x46, 0x01))))
+        );
+        assert_eq!(
+            Command::from_bytes(SET_WORK_ANTENNA_RESPONSE, &Command::SetWorkAntenna(0),),
+            Ok(CommandResult::SetWorkAntenna(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_WORK_ANTENNA_RESPONSE, &Command::GetWorkAntenna),
+            Ok(CommandResult::GetWorkAntenna(Ok(0)))
+        );
+
+        assert_eq!(
+            Command::from_bytes(
+                SET_OUTPUT_POWER_RESPONSE,
+                &Command::SetOutputPower(vec![20]),
+            ),
+            Ok(CommandResult::SetOutputPower(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                SET_OUTPUT_POWER_ERROR_RESPONSE,
+                &Command::SetOutputPower(vec![20]),
+            ),
+            Ok(CommandResult::SetOutputPower(Err(
+                FrameError::FailedResponse(ErrorCode::SetOutputPowerError, vec![0x25]),
+            )))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_OUTPUT_POWER_RESPONSE, &Command::GetOutputPower),
+            Ok(CommandResult::GetOutputPower(Ok(vec![20, 21, 22, 23])))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                SET_FREQUENCY_REGION_RESPONSE,
+                &Command::SetDefaultFrequencyRegion(Spectrum::FCC, 902.0, 928.0),
+            ),
+            Ok(CommandResult::SetDefaultFrequencyRegion(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_FREQUENCY_REGION_RESPONSE, &Command::GetFrequencyRegion),
+            Ok(CommandResult::GetFrequencyRegion(Ok((
+                Spectrum::FCC,
+                902.0,
+                928.0,
+            ))))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                SET_BEEPER_MODE_RESPONSE,
+                &Command::SetBeeperMode(BeeperMode::Quiet),
+            ),
+            Ok(CommandResult::SetBeeperMode(Ok(BeeperMode::Quiet)))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                GET_READER_TEMPERATURE_RESPONSE,
+                &Command::GetReaderTemperature,
+            ),
+            Ok(CommandResult::GetReaderTemperature(Ok(23.0)))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                SET_ANT_CONNECTION_DETECTOR_RESPONSE,
+                &Command::SetAntConnectionDetector(3),
+            ),
+            Ok(CommandResult::SetAntConnectionDetector(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                GET_ANT_CONNECTION_DETECTOR_RESPONSE,
+                &Command::GetAntConnectionDetector,
+            ),
+            Ok(CommandResult::GetAntConnectionDetector(Ok(3)))
+        );
+        assert_eq!(
+            Command::from_bytes(
+                SET_RF_LINK_PROFILE_RESPONSE,
+                &Command::SetRfLinkProfile(RfLinkProfile::Tari25usMiller4KHz250),
+            ),
+            Ok(CommandResult::SetRfLinkProfile(Ok(())))
+        );
+        assert_eq!(
+            Command::from_bytes(GET_RF_LINK_PROFILE_RESPONSE, &Command::GetRfLinkProfile),
+            Ok(CommandResult::GetRfLinkProfile(Ok(
+                RfLinkProfile::Tari25usMiller4KHz250,
+            )))
+        );
+
+        let return_loss = Command::from_bytes(
+            GET_RF_PORT_RETURN_LOSS_RESPONSE,
+            &Command::GetRfPortReturnLoss(866.0),
+        )
+        .expect("the golden return-loss frame should decode");
+        match return_loss {
+            CommandResult::GetRfPortReturnLoss(Ok(vswr)) => {
+                assert!((vswr - 1.924_950_591_148_529).abs() < f64::EPSILON);
+            }
+            result => panic!("expected a successful return-loss response, got {result:?}"),
+        }
+    }
+
+    #[test]
+    fn test_golden_decode_inventory_commands_without_tags() {
+        let customize_command =
+            Command::CustomizeSessionTargetInventory(Session::S0, Target::A, PhaseStatus::Off, 0);
+        assert_eq!(
+            Command::from_bytes(CUSTOMIZE_INVENTORY_EMPTY_RESPONSE, &customize_command),
+            Ok(CommandResult::ResponsePackets(Ok((
+                vec![],
+                ReadResult {
+                    antenna_id: 7,
+                    read_rate: 0,
+                    total_read: 0,
+                },
+            ))))
+        );
+
+        let fast_switch_command = Command::FastSwitchAntInventory(
+            vec![(0, 1)],
+            0,
+            Session::S0,
+            Target::A,
+            PhaseStatus::Off,
+            0,
+        );
+        assert_eq!(
+            Command::from_bytes(FAST_SWITCH_INVENTORY_EMPTY_RESPONSE, &fast_switch_command),
+            Ok(CommandResult::ResponsePackets(Ok((
+                vec![],
+                ReadResult {
+                    antenna_id: 0,
+                    read_rate: 0,
+                    total_read: 0,
+                },
+            ))))
+        );
+    }
+
     #[test]
     fn test_parse_command_get_firmware_version() {
         let cmd = Command::from_bytes(
@@ -962,7 +1402,7 @@ mod tests {
         let result = Command::from_bytes(&*raw_packet, &Command::GetWorkAntenna).unwrap();
 
         if let CommandResult::GetWorkAntenna(Ok(pos)) = result {
-            assert_eq!(pos, 1);
+            assert_eq!(pos, 0);
         } else {
             panic!("Expected GetWorkAntenna(Ok), got {:?}", result);
         }
@@ -1237,7 +1677,9 @@ mod tests {
 
     #[test]
     fn test_try_split_in_base_frame_parts_valid_packet() {
-        let frame = Frame::new(&Command::SetWorkAntenna(1)).to_bytes();
+        let frame = Frame::new(&Command::SetWorkAntenna(1))
+            .expect("valid command")
+            .to_bytes();
         let (length, raw_command, checksum, data) =
             try_split_in_base_frame_parts(&frame).expect("expected valid frame split");
 
@@ -1249,7 +1691,9 @@ mod tests {
 
     #[test]
     fn test_try_split_in_base_frame_parts_with_trailing_bytes() {
-        let mut frame = Frame::new(&Command::GetFirmwareVersion).to_bytes();
+        let mut frame = Frame::new(&Command::GetFirmwareVersion)
+            .expect("valid command")
+            .to_bytes();
         frame.extend([0xFF, 0xEE]);
 
         let (length, raw_command, checksum, data) =
